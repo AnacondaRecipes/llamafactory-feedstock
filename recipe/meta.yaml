@@ -9,9 +9,11 @@ source:
   url: https://pypi.org/packages/source/{{ name[0] }}/{{ name }}/llamafactory-{{ version }}.tar.gz
   sha256: 1702c0bfb864e80577a59521d2edcacd2aab05ec6aee06188fcba335a589681f
   patches:
-    # Relax upstream upper-bound caps that exceed pkgs/main (datasets, accelerate, peft, trl, av)
-    # and drop gradio (webui-only, lazy import) and tyro (declared but never imported).
-    - 0001-loosen-pins-and-drop-gradio-tyro.patch
+    # Relax upstream upper-bound caps that exceed pkgs/main (datasets, accelerate, peft, trl, av);
+    # drop gradio (webui-only), tyro (never imported), matplotlib (loss-plotting fully guarded);
+    # remap the three module-level `from trl import ...` statements to `trl.experimental.ppo` so
+    # the package imports cleanly under trl 1.x (which moved those symbols out of trl/__init__.py).
+    - 0001-adapt-to-pkgs-main-deps.patch
 
 build:
   number: 0
@@ -38,8 +40,6 @@ requirements:
     - peft >=0.18.0
     - trl >=0.18.0
     - torchdata >=0.10.0,<=0.11.0
-    # plotting (lazy-loaded)
-    - matplotlib-base >=3.7.0
     # ops
     - einops
     - numpy
@@ -73,7 +73,13 @@ test:
     - pip check
     - llamafactory-cli help
     - lmf help
-    # Smoke-test the trl-using path that upstream's caps were guarding (we relaxed trl to >=0.18.0)
+    # Smoke-test the modules whose unguarded module-level `from trl import ...` statements
+    # the patch rewrites — without these the package builds green but `llamafactory-cli
+    # train`/`chat`/`api`/`export` crash the moment they try to load a model.
+    - python -c "from llamafactory.model.loader import load_model"
+    - python -c "from llamafactory.train.ppo.trainer import CustomPPOTrainer"
+    - python -c "import llamafactory.train.test_utils"
+    # Other trl-using trainer subclasses (these survive trl 1.x without source patches)
     - python -c "from llamafactory.train.sft.trainer import CustomSeq2SeqTrainer"
     - python -c "from llamafactory.train.dpo.trainer import CustomDPOTrainer"
     - python -c "from llamafactory.train.kto.trainer import CustomKTOTrainer"

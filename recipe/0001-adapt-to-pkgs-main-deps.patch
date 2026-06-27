@@ -2,8 +2,9 @@ From: Xianglong Kong <xkong@anaconda.com>
 Date: 2026-06-26
 Subject: [PATCH] Adapt llamafactory 0.9.5 to pkgs/main deps
 
-- pyproject.toml: relax upstream upper-bound caps on datasets, accelerate, peft, trl, av that exceed pkgs/main; drop gradio (webui-only, lazy import), tyro (declared but never imported), and matplotlib (loss-plotting helper is fully guarded by `is_matplotlib_available()` so the dep is optional).
-- src/llamafactory/model/loader.py, src/llamafactory/train/ppo/trainer.py, src/llamafactory/train/test_utils.py: rewrite the module-level `from trl import ...` statements to use the `trl.experimental.ppo` re-exports. trl 1.x moved `AutoModelForCausalLMWithValueHead`, `PPOConfig`, and `PPOTrainer` out of the top-level `trl/__init__.py`; leaving the imports as-is crashes module load and breaks `llamafactory-cli train`/`chat`/`api`/`export`. TYPE_CHECKING-block references in other files are not patched because they never execute at runtime; lazy in-function imports (RunningMoments, logprobs_from_logits) are left alone — they only fire when their specific code path runs, and require deeper rework that should track upstream.
+- pyproject.toml: relax upstream upper-bound caps on datasets, accelerate, peft, trl, av that exceed pkgs/main; drop gradio (webui-only, lazy import), tyro (declared but never imported), and matplotlib (loss-plotting helper is fully guarded by is_matplotlib_available() so the dep is optional).
+- src/llamafactory/model/loader.py, src/llamafactory/train/ppo/trainer.py, src/llamafactory/train/test_utils.py: rewrite the module-level `from trl import ...` statements to use the `trl.experimental.ppo` re-exports. trl 1.x moved AutoModelForCausalLMWithValueHead, PPOConfig, and PPOTrainer out of the top-level trl/__init__.py.
+- src/llamafactory/extras/misc.py: drop the upper-bound caps from the runtime check_dependencies() function. These strings are hardcoded separately from pyproject.toml and fire at hparams import time, blocking even basic CLI use under pkgs/main's newer transformers/datasets/accelerate/peft/trl.
 
 ---
 --- a/pyproject.toml
@@ -72,3 +73,22 @@ Subject: [PATCH] Adapt llamafactory 0.9.5 to pkgs/main deps
  
  from ..data import get_dataset, get_template_and_fix_tokenizer
  from ..hparams import get_infer_args, get_train_args
+--- a/src/llamafactory/extras/misc.py
++++ b/src/llamafactory/extras/misc.py
+@@ -94,11 +94,11 @@
+ 
+ def check_dependencies() -> None:
+     r"""Check the version of the required packages."""
+-    check_version("transformers>=4.55.0,<=5.6.0")
+-    check_version("datasets>=2.16.0,<=4.0.0")
+-    check_version("accelerate>=1.3.0,<=1.15.0")
+-    check_version("peft>=0.18.0,<=0.20.0")
+-    check_version("trl>=0.18.0,<=0.24.0")
++    check_version("transformers>=4.55.0")
++    check_version("datasets>=2.16.0")
++    check_version("accelerate>=1.3.0")
++    check_version("peft>=0.18.0")
++    check_version("trl>=0.18.0")
+ 
+ 
+ def calculate_tps(dataset: list[dict[str, Any]], metrics: dict[str, float], stage: Literal["sft", "rm"]) -> float:

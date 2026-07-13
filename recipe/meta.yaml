@@ -49,6 +49,10 @@ requirements:
     - sentencepiece
     - tiktoken
     - modelscope
+    # not declared by upstream pyproject.toml, but imported unconditionally at module
+    # level (src/llamafactory/data/parser.py, src/llamafactory/extras/misc.py); today it
+    # only arrives transitively via transformers/datasets, so declare it explicitly.
+    - huggingface_hub
     - hf-transfer
     - safetensors
     # python
@@ -101,5 +105,9 @@ about:
     - LICENSE
 
 extra:
+  skip-lints:
+    # pytorch/torchvision/torchaudio are CBC-pinned runtime-only deps of a pure-Python
+    # package (nothing is compiled or linked at build time), so they don't belong in host.
+    - cbc_dep_in_run_missing_from_host
   recipe-maintainers:
     - xkong-anaconda

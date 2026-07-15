@@ -9,11 +9,12 @@ source:
   url: https://pypi.org/packages/source/{{ name[0] }}/{{ name }}/llamafactory-{{ version }}.tar.gz
   sha256: 1702c0bfb864e80577a59521d2edcacd2aab05ec6aee06188fcba335a589681f
   patches:
-    # Relax upstream upper-bound caps that exceed pkgs/main (datasets, accelerate, peft, trl, av);
-    # drop gradio (webui-only), tyro (never imported), matplotlib (loss-plotting fully guarded);
-    # remap the three module-level `from trl import ...` statements to `trl.experimental.ppo` so
-    # the package imports cleanly under trl 1.x (which moved those symbols out of trl/__init__.py).
-    - 0001-adapt-to-pkgs-main-deps.patch
+    # Touches exactly two install_requires entries that pkgs/main cannot satisfy as declared:
+    # tyro (`<0.9.0` vs 1.0.13 on the channel, and never imported under src/) and accelerate
+    # (shipped under two conda names whose dist-infos disagree unless the cap is widened to
+    # the <=1.15.0 that upstream's own check_dependencies() already allows). See the patch
+    # header for the full rationale. Every other upstream bound is honoured as declared.
+    - 0001-adapt-deps-to-pkgs-main.patch
 
 build:
   number: 0
@@ -35,11 +36,18 @@ requirements:
     - torchvision >=0.19.0
     - torchaudio >=2.4.0
     - transformers >=4.55.0,<=5.6.0,!=4.52.0,!=4.57.0
-    - datasets >=2.16.0
-    - accelerate >=1.3.0
-    - peft >=0.18.0
-    - trl >=0.18.0
+    - datasets >=2.16.0,<=4.0.0
+    # <=1.15.0 rather than upstream's pyproject cap of <=1.11.0; see the patch header. The
+    # bound matches upstream's own runtime check in extras/misc.py.
+    - accelerate >=1.3.0,<=1.15.0
+    - peft >=0.18.0,<=0.18.1
+    - trl >=0.18.0,<=0.24.0
     - torchdata >=0.10.0,<=0.11.0
+    # gui
+    - gradio >=4.38.0,<=5.50.0
+    # matplotlib-base carries the `matplotlib` dist-info that upstream's `matplotlib>=3.7.0`
+    # resolves against, without pulling a GUI toolkit in for what is only agg-backend plotting.
+    - matplotlib-base >=3.7.0
     # ops
     - einops
     - numpy
@@ -56,7 +64,7 @@ requirements:
     - hf-transfer
     - safetensors
     # python
-    - av >=10.0.0
+    - av >=10.0.0,<=16.0.0
     - fire
     - omegaconf
     - packaging
@@ -71,22 +79,38 @@ requirements:
 test:
   imports:
     - llamafactory
+  source_files:
+    # Pull upstream's pytest suite so the pins are exercised against real test code, not just
+    # module-load smoke. Only a CPU-only, no-download subset is invoked below.
+    - tests/
   requires:
     - pip
+    - pytest
   commands:
     - pip check
     - llamafactory-cli help
     - lmf help
-    # Smoke-test the modules whose unguarded module-level `from trl import ...` statements
-    # the patch rewrites — without these the package builds green but `llamafactory-cli
-    # train`/`chat`/`api`/`export` crash the moment they try to load a model.
+    # Import the trl-consuming trainers. These load `AutoModelForCausalLMWithValueHead`,
+    # `PPOConfig` and `PPOTrainer` from trl's top level, which is exactly what the `trl <=0.24.0`
+    # pin protects: trl 1.x moved those symbols into `trl.experimental.ppo`, so if the pin ever
+    # drifts the package still builds green and only fails when a user loads a model.
     - python -c "from llamafactory.model.loader import load_model"
     - python -c "from llamafactory.train.ppo.trainer import CustomPPOTrainer"
     - python -c "import llamafactory.train.test_utils"
-    # Other trl-using trainer subclasses (these survive trl 1.x without source patches)
     - python -c "from llamafactory.train.sft.trainer import CustomSeq2SeqTrainer"
     - python -c "from llamafactory.train.dpo.trainer import CustomDPOTrainer"
     - python -c "from llamafactory.train.kto.trainer import CustomKTOTrainer"
+    # The webui entry point and the loss-plotting helper, which fail closed on a missing
+    # gradio / matplotlib rather than at import time.
+    - python -c "from llamafactory.webui.interface import create_ui"
+    - python -c "from llamafactory.extras.ploting import gen_loss_plot"
+    # Curated upstream pytest subset. test_formatter.py is pure-Python and needs no network or
+    # model checkpoint; upstream's conftest skips slow tests (no RUN_SLOW) and non-CPU tests via
+    # @runs_on. Collecting it also exercises tests/conftest.py, which imports
+    # `from llamafactory.train.test_utils import patch_valuehead_model`.
+    # Deliberately excludes tests/data/test_converter.py: it resolves the
+    # `llamafactory/tiny-supervised-dataset` repo off the HF Hub, which build workers cannot reach.
+    - pytest tests/data/test_formatter.py -v
 
 about:
   home: https://github.com/hiyouga/LLaMA-Factory
@@ -94,9 +118,9 @@ about:
   description: |
     LLaMA Factory (llamafactory) is a unified fine-tuning toolkit for large
     language models, supporting SFT, DPO, PPO, KTO, and other training paths
-    over 100+ LLM architectures. This conda package ships the CLI surface
-    (llamafactory-cli / lmf) and the Python library; the gradio-based web UI
-    (`webui` / `webchat` subcommands) is not included.
+    over 100+ LLM architectures. It offers both a YAML-driven CLI
+    (llamafactory-cli / lmf) and a gradio-based web UI (LlamaBoard), reachable
+    via the `webui` and `webchat` subcommands.
   dev_url: https://github.com/hiyouga/LLaMA-Factory
   doc_url: https://github.com/hiyouga/LLaMA-Factory/blob/main/README.md
   license: Apache-2.0
